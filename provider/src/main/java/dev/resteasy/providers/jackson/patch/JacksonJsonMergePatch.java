@@ -6,6 +6,7 @@
 package dev.resteasy.providers.jackson.patch;
 
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
@@ -67,9 +68,8 @@ class JacksonJsonMergePatch {
      * RFC 7396 algorithm:
      * <ul>
      * <li>If patch is not an object: return patch (replaces target entirely)</li>
-     * <li>If patch is an object but target is not: RFC says to replace target with empty object {}, then merge all
-     * patch fields into it. Since merging all patch fields into {} produces patch, this is optimized to return
-     * patch directly.</li>
+     * <li>If patch is an object but target is not: replace target with an empty object, then merge each patch field
+     * into it. The null values in patch are not copied to the result.</li>
      * <li>If both are objects: merge each patch field into target</li>
      * </ul>
      * </p>
@@ -84,15 +84,9 @@ class JacksonJsonMergePatch {
             return patch;
         }
 
-        // RFC 7396: If target is not an object but patch is, RFC algorithm says to replace target with {},
-        // then merge all patch fields into it. This is optimized: merging all fields into {} produces patch.
-        if (!target.isObject()) {
-            return patch;
-        }
-
-        // Both are objects - merge them field by field.
-        // Deep copy target to preserve transactional semantics (all-or-nothing on failure).
-        final ObjectNode result = target.deepCopy().asObject();
+        // RFC 7396: If target is not an object, merge into an empty object so that null values in the patch are dropped.
+        // Otherwise, deep copy target to preserve transactional semantics (all-or-nothing on failure).
+        final ObjectNode result = target.isObject() ? target.deepCopy().asObject() : JsonNodeFactory.instance.objectNode();
         for (final String fieldName : patch.propertyNames()) {
             final JsonNode patchValue = patch.get(fieldName);
 
@@ -100,16 +94,9 @@ class JacksonJsonMergePatch {
                 // null in patch means remove the field
                 result.remove(fieldName);
             } else {
-                final JsonNode targetValue = result.get(fieldName);
-
-                if (patchValue.isObject() && targetValue != null && targetValue.isObject()) {
-                    // Both are objects - recursively merge
-                    result.set(fieldName, merge(targetValue, patchValue));
-                } else {
-                    // Otherwise replace/add the value
-                    // Note: Arrays are replaced entirely, not merged
-                    result.set(fieldName, patchValue);
-                }
+                // Objects are merged recursively, all other values, including arrays, replace the field.
+                // Note: path() returns a missing node, which is not an object, if the field does not exist
+                result.set(fieldName, merge(result.path(fieldName), patchValue));
             }
         }
 

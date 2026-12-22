@@ -15,6 +15,7 @@ import dev.resteasy.providers.jackson._private.JacksonLogger;
 import tools.jackson.core.JsonPointer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.NumericNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
@@ -116,6 +117,11 @@ class JacksonJsonPatch implements Function<JsonNode, JsonNode> {
             throw JacksonLogger.LOGGER.pathDoesNotExist(path);
         }
 
+        // The root has no parent to remove it from, so the value becomes the document
+        if (path.toString().isEmpty()) {
+            return value;
+        }
+
         final JsonNode afterRemove = removeValue(target, path);
         return addValue(afterRemove, path, value);
     }
@@ -133,6 +139,11 @@ class JacksonJsonPatch implements Function<JsonNode, JsonNode> {
         final JsonNode value = target.at(from);
         if (value.isMissingNode()) {
             throw JacksonLogger.LOGGER.sourcePathDoesNotExist(from);
+        }
+
+        // Moving a value to its own location has no effect. This includes the root, which cannot be removed.
+        if (from.equals(path)) {
+            return target;
         }
 
         // Remove from source, add to destination
@@ -159,7 +170,7 @@ class JacksonJsonPatch implements Function<JsonNode, JsonNode> {
 
         final JsonNode actualValue = target.at(path);
 
-        if (!actualValue.equals(expectedValue)) {
+        if (!actualValue.equals(JacksonJsonPatch::compareValues, expectedValue)) {
             throw JacksonLogger.LOGGER.valueMismatch(Response.Status.PRECONDITION_FAILED, path, expectedValue, actualValue);
         }
 
@@ -188,15 +199,15 @@ class JacksonJsonPatch implements Function<JsonNode, JsonNode> {
             if ("-".equals(fieldName)) {
                 array.add(value);
             } else {
-                try {
-                    final int index = Integer.parseInt(fieldName);
-                    if (index < 0 || index > array.size()) {
-                        throw JacksonLogger.LOGGER.arrayIndexOutOfBounds(index);
-                    }
-                    array.insert(index, value);
-                } catch (NumberFormatException e) {
+                // An index that is not valid, such as one with a leading zero, is -1
+                final int index = path.last().getMatchingIndex();
+                if (index < 0) {
                     throw JacksonLogger.LOGGER.invalidArrayIndex(fieldName);
                 }
+                if (index > array.size()) {
+                    throw JacksonLogger.LOGGER.arrayIndexOutOfBounds(index);
+                }
+                array.insert(index, value);
             }
         } else {
             throw JacksonLogger.LOGGER.cannotAddToNode(parentPath);
@@ -223,15 +234,15 @@ class JacksonJsonPatch implements Function<JsonNode, JsonNode> {
             obj.remove(fieldName);
         } else if (parent.isArray()) {
             final ArrayNode array = (ArrayNode) parent;
-            try {
-                final int index = Integer.parseInt(fieldName);
-                if (index < 0 || index >= array.size()) {
-                    throw JacksonLogger.LOGGER.arrayIndexOutOfBounds(index);
-                }
-                array.remove(index);
-            } catch (NumberFormatException e) {
+            // An index that is not valid, such as one with a leading zero, is -1
+            final int index = path.last().getMatchingIndex();
+            if (index < 0) {
                 throw JacksonLogger.LOGGER.invalidArrayIndex(fieldName);
             }
+            if (index >= array.size()) {
+                throw JacksonLogger.LOGGER.arrayIndexOutOfBounds(index);
+            }
+            array.remove(index);
         } else {
             throw JacksonLogger.LOGGER.cannotRemoveFromNode(parentPath);
         }
@@ -261,5 +272,21 @@ class JacksonJsonPatch implements Function<JsonNode, JsonNode> {
 
     private String getLastSegment(final JsonPointer pointer) {
         return pointer.last().getMatchingProperty();
+    }
+
+    /**
+     * Compares two values that are not containers. Numbers are compared by value, so {@code 1} and {@code 1.0} are equal.
+     *
+     * @return {@code 0} if the values are equal, otherwise a non-zero value
+     */
+    private static int compareValues(final JsonNode a, final JsonNode b) {
+        if (a.equals(b)) {
+            return 0;
+        }
+        // A number too large for a double is parsed as infinity, which has no decimal value
+        if (a instanceof NumericNode n1 && b instanceof NumericNode n2 && !n1.isNaN() && !n2.isNaN()) {
+            return n1.decimalValue().compareTo(n2.decimalValue());
+        }
+        return 1;
     }
 }

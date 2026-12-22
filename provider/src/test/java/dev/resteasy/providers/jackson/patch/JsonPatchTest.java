@@ -341,6 +341,54 @@ class JsonPatchTest {
         }
     }
 
+    @Test
+    void addWithLeadingZeroIndexReturns400() {
+        final String patchJson = """
+                [
+                  {"op": "add", "path": "/tags/01", "value": "vip"}
+                ]
+                """;
+
+        try (Response response = target.request()
+                .build("PATCH", Entity.entity(patchJson, MediaType.APPLICATION_JSON_PATCH_JSON))
+                .invoke()) {
+
+            Assertions.assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), response.getStatus());
+        }
+    }
+
+    @Test
+    void removeWithLeadingZeroIndexReturns400() {
+        final String patchJson = """
+                [
+                  {"op": "remove", "path": "/tags/00"}
+                ]
+                """;
+
+        try (Response response = target.request()
+                .build("PATCH", Entity.entity(patchJson, MediaType.APPLICATION_JSON_PATCH_JSON))
+                .invoke()) {
+
+            Assertions.assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), response.getStatus());
+        }
+    }
+
+    @Test
+    void removeWithSignedIndexReturns400() {
+        final String patchJson = """
+                [
+                  {"op": "remove", "path": "/tags/+0"}
+                ]
+                """;
+
+        try (Response response = target.request()
+                .build("PATCH", Entity.entity(patchJson, MediaType.APPLICATION_JSON_PATCH_JSON))
+                .invoke()) {
+
+            Assertions.assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), response.getStatus());
+        }
+    }
+
     // ========== Array Operations ==========
 
     @Test
