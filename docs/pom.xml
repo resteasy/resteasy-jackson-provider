@@ -25,7 +25,7 @@
         <!-- Version of the documented artifact, overridable via -D from CI -->
         <jackson.provider.version>${project.version}</jackson.provider.version>
 
-        <version.org.asciidoctor>3.2.0</version.org.asciidoctor>
+        <version.org.asciidoctor>3.3.0</version.org.asciidoctor>
     </properties>
 
     <build>
